@@ -1,557 +1,366 @@
-import tkinter as tk
-from tkinter import ttk, messagebox
-from unittest import result
-import classical
-from rsa import encryptrsa, decryptrsa, generate_keys
-from key_manager import get_keys, save, import_keys, export_keys
-import modern
-import machash
-import log
+"""Application entry point and workstation shell."""
+
+from __future__ import annotations
+
 import time
+import tkinter as tk
+
+from ui.classical_ui import show_classical_ui
+from ui.login_ui import show_dashboard, show_register, show_settings, show_signin
+from ui.modern_ui import show_modern_ui
+from ui.styles import setup_ttk_style
+from ui.widgets import (
+    ACCENT,
+    PAGE_BG,
+    SIDEBAR_BG,
+    SUCCESS,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    clear_frame,
+    fade_in_window,
+    styled_label,
+)
+
+NAV_ITEMS = [
+    ("Dashboard", "dashboard"),
+    ("Classical Cryptography", "classical"),
+    ("Modern Cryptography", "modern"),
+    ("RSA Workspace", "rsa"),
+    ("File Encryption", "file"),
+    ("Hashing & Authentication", "hash"),
+    ("Settings", "settings"),
+]
 
 
-# ---------------- ANIMATION ----------------
-def fade_in_window(window, steps=12, delay=20):
-    try:
-        window.attributes("-alpha", 0.0)
-        for i in range(steps):
-            alpha = (i + 1) / steps
-            window.attributes("-alpha", alpha)
-            window.update()
-            time.sleep(delay / 1000)
-    except:
-        pass
-
-
-# ---------------- STYLE ----------------
-def styled_label(win, text, size=12):
-    return tk.Label(
-        win,
-        text=text,
-        font=('Arial', size),
-        bg="#1b1b1b",
-        fg="#7A5AF8",
-        anchor="center"
-    )
-
-
-# ================= GUI =================
 class GUI:
-    def __init__(self):
+    """Main Tkinter application controller."""
+
+    def __init__(self) -> None:
         self.root = tk.Tk()
-        self.root.geometry("900x900")
-        self.root.title("Cryptography System")
-        self.root.resizable(False, False)
-        self.root.configure(bg="#278ba9")
+        self.root.geometry("1280x820")
+        self.root.minsize(1100, 700)
+        self.root.title("CipherCore Workstation")
+        self.root.configure(bg=PAGE_BG)
 
-        self._setup_style()
+        self.current_user: str | None = None
+        self.public_key = None
+        self.private_key = None
+        self.nav_buttons: dict[str, tk.Button] = {}
+        self.toast_label: tk.Label | None = None
 
-        self.show_login_screen()
+        setup_ttk_style()
+        self._build_shell()
+        self._bind_shortcuts()
+
+        self.show_dashboard()
         fade_in_window(self.root)
-
         self.root.mainloop()
 
-    # ---------------- THEME ----------------
-    def _setup_style(self):
-        style = ttk.Style()
-        style.theme_use("clam")
+    def _build_shell(self) -> None:
+        self.shell = tk.Frame(self.root, bg=PAGE_BG)
+        self.shell.pack(fill="both", expand=True)
 
-        style.configure("TFrame", background="#1b1b1b")
-        style.configure("TLabel", background="#1b1b1b", foreground="blue", font=("Segoe UI", 14))
-        style.configure("TEntry", font=("Segoe UI", 14))
-        style.configure("TButton",
-                        font=("Segoe UI", 14),
-                        padding=8,
-                        background="#333",
-                        foreground="#7A5AF8")
-        style.configure("TCombobox",
-                        font=("Segoe UI", 14),
-                        padding=5)
+        self.sidebar = tk.Frame(self.shell, bg=SIDEBAR_BG, width=164)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
 
-    # ---------------- CORE ----------------
-    def _clear(self):
-        for w in self.root.winfo_children():
-            w.destroy()
+        self.main_area = tk.Frame(self.shell, bg=PAGE_BG)
+        self.main_area.pack(side="left", fill="both", expand=True)
 
-    def _set_output(self, widget, text):
-        widget.delete("1.0", tk.END)
-        widget.insert(tk.END, str(text))
+        self.header = tk.Frame(self.main_area, bg=PAGE_BG, height=64)
+        self.header.pack(fill="x", padx=18, pady=(14, 8))
+        self.header.pack_propagate(False)
 
-    # ---------------- LOGIN ----------------
-    def show_login_screen(self):
-        self._clear()
-
-        frame = ttk.Frame(self.root, padding=100)
-        frame.pack(expand=True)
-
-        styled_label(frame, "Welcome to Cryptography App", size=18).pack(pady=20)
-
-        ttk.Button(frame, text="Sign In", width=20, command=self.show_signin).pack(pady=20)
-        ttk.Button(frame, text="Register", width=20, command=self.show_register).pack(pady=20)
-
-    def show_signin(self):
-        self._clear()
-
-        frame = ttk.Frame(self.root, padding=100)
-        frame.pack(expand=True)
-
-        styled_label(frame, "Sign In", size=18).pack(pady=20)
-
-        styled_label(frame, "Username").pack(pady=10)
-        username_entry = ttk.Entry(frame, width=30, justify="center")
-        username_entry.pack(pady=5)
-
-        styled_label(frame, "Password").pack(pady=10)
-        password_entry = ttk.Entry(frame, width=30, show="*", justify="center")
-        password_entry.pack(pady=5)
-
-        self.output = ttk.Label(frame, text="", foreground="red")
-        self.output.pack(pady=10)
-
-        def login_action():
-            user_val = username_entry.get().strip()
-            pass_val = password_entry.get().strip()
-
-            if not user_val or not pass_val:
-                self.output.config(text="Enter username and password")
-                return
-
-            result = log.login(user_val, pass_val)
-
-            if result == "Login successful":
-                self._clear()
-                self.show_home_screen()
-            else:
-                self.output.config(text=result)
-
-        ttk.Button(frame, text="Login", command=login_action).pack(pady=10)
-        ttk.Button(frame, text="Register", command=self.show_register).pack(pady=10)
-        ttk.Button(frame, text="Back", command=self.show_login_screen).pack(pady=10)
-    
-    def show_register(self):
-        self._clear()
-
-        frame = ttk.Frame(self.root, padding=100)
-        frame.pack(expand=True)
-
-        styled_label(frame, "Register", size=18).pack(pady=20)
-
-        styled_label(frame, "Username").pack(pady=10)
-        username_entry = ttk.Entry(frame, width=30, justify="center")
-        username_entry.pack(pady=5)
-
-        styled_label(frame, "Password").pack(pady=10)
-        password_entry = ttk.Entry(frame, width=30, show="*", justify="center")
-        password_entry.pack(pady=5)
-
-        styled_label(frame, "Confirm Password").pack(pady=10)
-        confirm_entry = ttk.Entry(frame, width=30, show="*", justify="center")
-        confirm_entry.pack(pady=5)
-
-        self.output = ttk.Label(frame, text="", foreground="red")
-        self.output.pack(pady=10)
-
-        def register_action():
-            user_val = username_entry.get().strip()
-            pass_val = password_entry.get().strip()
-            confirm_val = confirm_entry.get().strip()
-
-            if not user_val or not pass_val or not confirm_val:
-                self.output.config(text="All fields required")
-                return
-
-            if pass_val != confirm_val:
-                self.output.config(text="Passwords do not match")
-                return
-
-            success, message = log.register(user_val, pass_val)
-
-            if success:
-                self.output.config(text=message, foreground="green")
-            else:
-                self.output.config(text=message, foreground="red")
-
-        
-        ttk.Button(frame, text="Register", command=register_action).pack(pady=20)
-        ttk.Button(frame, text="Login", command=self.show_signin).pack(pady=20)
-        ttk.Button(frame, text="Back", command=self.show_login_screen).pack(pady=20)
-
-    # ---------------- HOME ----------------
-    def show_home_screen(self):
-        self._clear()
-        frame = ttk.Frame(self.root, padding=100)
-        frame.pack(expand=True)
-
-        styled_label(frame, "Choose Cryptography Category", size=18).pack(pady=20)
-
-        ttk.Button(frame, text="Classical Cryptography", width=30, command=self.Classical_Window).pack(pady=15)
-        ttk.Button(frame, text="Modern Cryptography", width=30, command=self.show_modern_ui).pack(pady=15)
-
-        ttk.Button(frame, text="Logout", command=self.show_login_screen).pack(pady=20)
-
-    def Classical_Window(self):
-        self._clear()
-
-        frame = ttk.Frame(self.root, padding=30)
-        frame.pack(expand=True, fill="both")
-
-        styled_label(frame, "Classical Cryptography", 20).pack(pady=15)
-
-        card = ttk.Frame(frame, padding=20, style="Card.TFrame")
-        card.pack()
-
-        algo = ttk.Combobox(
-            card,
-            width=77,
-            values=["Caesar", "Mono", "Vigenere", "Playfair", "Vernam"]
+        self.header_text = tk.Frame(self.header, bg=PAGE_BG)
+        self.header_text.pack(side="left", fill="y")
+        self.header_title = tk.Label(
+            self.header_text,
+            text="CipherCore Workstation",
+            font=("Segoe UI Semibold", 18),
+            bg=PAGE_BG,
+            fg=TEXT_PRIMARY,
+            anchor="w",
         )
-        algo.current(0)
-        algo.pack(pady=10)
+        self.header_title.pack(anchor="w")
+        self.header_subtitle = tk.Label(
+            self.header_text,
+            text="Cryptographic tooling",
+            font=("Segoe UI", 10),
+            bg=PAGE_BG,
+            fg=TEXT_MUTED,
+            anchor="w",
+        )
+        self.header_subtitle.pack(anchor="w", pady=(6, 0))
 
-        msg = ttk.Entry(frame, width=80, justify="center")
-        key = ttk.Entry(frame, width=80, justify="center")
+        self.header_right = tk.Frame(self.header, bg=PAGE_BG)
+        self.header_right.pack(side="right", fill="y")
+        self.header_context = tk.Label(
+            self.header_right,
+            text="OFFLINE READY",
+            font=("JetBrains Mono", 9),
+            bg="#11161e",
+            fg=ACCENT,
+            padx=10,
+            pady=5,
+        )
+        self.header_context.pack(anchor="e", pady=(4, 8))
+        self.header_clock = tk.Label(
+            self.header_right,
+            text="",
+            font=("JetBrains Mono", 9),
+            bg=PAGE_BG,
+            fg=TEXT_MUTED,
+        )
+        self.header_clock.pack(anchor="e")
 
-        styled_label(frame, "Message").pack()
-        msg.pack(pady=5)
+        self.workspace_shell = tk.Frame(self.main_area, bg=PAGE_BG)
+        self.workspace_shell.pack(fill="both", expand=True, padx=14, pady=(0, 8))
 
-        styled_label(frame, "Key").pack()
-        key.pack(pady=5)
+        self.workspace_canvas = tk.Canvas(
+            self.workspace_shell,
+            bg=PAGE_BG,
+            borderwidth=0,
+            highlightthickness=0,
+            yscrollincrement=24,
+        )
+        self.workspace_scrollbar = tk.Scrollbar(
+            self.workspace_shell,
+            orient="vertical",
+            command=self.workspace_canvas.yview,
+            bg=SIDEBAR_BG,
+            troughcolor=PAGE_BG,
+            activebackground="#1d2632",
+            width=12,
+        )
+        self.workspace_canvas.configure(yscrollcommand=self.workspace_scrollbar.set)
+        self.workspace_canvas.pack(side="left", fill="both", expand=True)
+        self.workspace_scrollbar.pack(side="right", fill="y")
 
-        output = tk.Text(frame, width=71, height=6)
-        output.pack(pady=10)
+        self.workspace = tk.Frame(self.workspace_canvas, bg=PAGE_BG)
+        self.workspace_window = self.workspace_canvas.create_window((0, 0), window=self.workspace, anchor="nw")
+        self.workspace.bind("<Configure>", self._sync_workspace_scrollregion)
+        self.workspace_canvas.bind("<Configure>", self._sync_workspace_width)
+        self.workspace_canvas.bind("<Enter>", self._bind_workspace_wheel)
+        self.workspace_canvas.bind("<Leave>", self._unbind_workspace_wheel)
 
-        # explain = tk.Label(frame, wraplength=600, fg="#444", justify="left")
-        # explain.pack(pady=10)
+        self.statusbar = tk.Frame(self.main_area, bg="#0a0d12", height=28)
+        self.statusbar.pack(fill="x", side="bottom")
+        self.statusbar.pack_propagate(False)
+        self.status_label = tk.Label(
+            self.statusbar,
+            text="System ready",
+            font=("Segoe UI", 9),
+            bg="#0a0d12",
+            fg=TEXT_MUTED,
+        )
+        self.status_label.pack(side="left", padx=14)
+        self.status_hint = tk.Label(
+            self.statusbar,
+            text="Ctrl+1 Dashboard  Ctrl+2 Classical  Ctrl+3 Modern",
+            font=("JetBrains Mono", 8),
+            bg="#0a0d12",
+            fg="#62748b",
+        )
+        self.status_hint.pack(side="right", padx=14)
 
-        def set_out(t):
-            output.delete("1.0", tk.END)
-            output.insert(tk.END, t)
+        self._build_sidebar()
+        self._tick_clock()
 
-        # Explanation Box (Styled)
-        explain_frame = tk.Frame(card, bg="#2b2b2b", bd=1, relief="flat")
-        explain_frame.pack(pady=10, fill="x")
-        
-        explain = tk.Label(
-            explain_frame,
-            wraplength=650,          # wider text flow
+    def _build_sidebar(self) -> None:
+        brand = tk.Frame(self.sidebar, bg=SIDEBAR_BG)
+        brand.pack(fill="x", padx=16, pady=(18, 12))
+
+        logo = tk.Canvas(brand, width=36, height=36, bg=SIDEBAR_BG, highlightthickness=0)
+        logo.pack(anchor="w")
+        logo.create_oval(5, 5, 31, 31, outline="#7da6b5", width=1)
+        logo.create_line(11, 18, 25, 18, fill="#7da6b5", width=1)
+        logo.create_line(18, 11, 18, 25, fill="#7da6b5", width=1)
+
+        styled_label(brand, "CipherCore", size=14, tone="primary").pack(anchor="w", pady=(10, 0))
+        styled_label(brand, "Workstation", size=9, tone="muted", bold=False).pack(anchor="w", pady=(2, 0))
+
+        nav = tk.Frame(self.sidebar, bg=SIDEBAR_BG)
+        nav.pack(fill="x", padx=10, pady=(6, 0))
+
+        nav_labels = {
+            "dashboard": "◦ Dashboard",
+            "classical": "◦ Classical",
+            "modern": "◦ Modern",
+            "rsa": "◦ RSA",
+            "file": "◦ Files",
+            "hash": "◦ Auth",
+            "settings": "◦ Settings",
+        }
+        for label, key in NAV_ITEMS:
+            button = tk.Button(
+                nav,
+                text=nav_labels[key],
+                font=("Segoe UI", 10),
+                bg=SIDEBAR_BG,
+                fg=TEXT_MUTED,
+                activebackground="#11161e",
+                activeforeground=TEXT_PRIMARY,
+                bd=0,
+                relief="flat",
+                anchor="w",
+                padx=12,
+                pady=8,
+                command=lambda nav_key=key: self.route(nav_key),
+                highlightthickness=0,
+            )
+            button.pack(fill="x", pady=2)
+            self.nav_buttons[key] = button
+
+        account = tk.Frame(self.sidebar, bg=SIDEBAR_BG)
+        account.pack(side="bottom", fill="x", padx=14, pady=12)
+        self.account_title = tk.Label(
+            account,
+            text="Guest Session",
+            font=("Segoe UI Semibold", 10),
+            bg=SIDEBAR_BG,
+            fg=TEXT_PRIMARY,
+            anchor="w",
+        )
+        self.account_title.pack(anchor="w", pady=(8, 2))
+        self.account_meta = tk.Label(
+            account,
+            text="Sign in to unlock operator workspaces.",
+            font=("Segoe UI", 8),
+            bg=SIDEBAR_BG,
+            fg=TEXT_MUTED,
             justify="left",
-            bg="#2b2b2b",
-            fg="#e0e0e0",
-            font=("Segoe UI", 13, "bold"),  # ↑ size + weight
-            padx=15,
-            pady=15
+            anchor="w",
         )
-        explain.pack(fill="x")
+        self.account_meta.pack(anchor="w", pady=(0, 6))
 
-        # Explanation System
-        def explain_text(a, mode):
-            data = {
-                "Caesar": (
-                    "Shift cipher (k ∈ 0–25).\n"
-                    "C=(P+k) mod26 | P=(C−k) mod26\n"
-                    "Weak: brute-force, frequency preserved"
-                ),
+    def _bind_shortcuts(self) -> None:
+        self.root.bind("<Control-1>", lambda _e: self.show_dashboard())
+        self.root.bind("<Control-2>", lambda _e: self.show_classical_ui())
+        self.root.bind("<Control-3>", lambda _e: self.show_modern_ui())
+        self.root.bind("<Control-l>", lambda _e: self.show_signin())
+        self.root.bind("<Escape>", lambda _e: self.show_dashboard())
 
-                "Mono": (
-                    "Fixed substitution (26-letter permutation).\n"
-                    "Key: unique alphabet, no repeats\n"
-                    "Weak: frequency analysis"
-                ),
+    def _tick_clock(self) -> None:
+        self.header_clock.config(text=time.strftime("%Y-%m-%d  %H:%M:%S"))
+        self.root.after(1000, self._tick_clock)
 
-                "Vigenere": (
-                    "Polyalphabetic (repeating key).\n"
-                    "Key: alphabetic\n"
-                    "Weak: Kasiski / IC attacks"
-                ),
+    def _clear_workspace(self) -> None:
+        clear_frame(self.workspace)
+        self.workspace_canvas.yview_moveto(0)
 
-                "Playfair": (
-                    "Digraph cipher (5×5 matrix, I/J merged).\n"
-                    "Rules: row→right, col→down, box→swap\n"
-                    "Weak: digraph statistics"
-                ),
+    def _sync_workspace_scrollregion(self, _event: tk.Event) -> None:
+        self.workspace_canvas.configure(scrollregion=self.workspace_canvas.bbox("all"))
 
-                "Vernam": (
-                    "XOR with key (OTP).\n"
-                    "Key: same length, random, single-use\n"
-                    "Secure iff conditions hold"
-                )
-            }
-            explain.config(text=data.get(a, ""))
+    def _sync_workspace_width(self, event: tk.Event) -> None:
+        self.workspace_canvas.itemconfigure(self.workspace_window, width=event.width)
 
-        # Bind explanation to selection change
-        algo.bind("<<ComboboxSelected>>", lambda e: explain_text(algo.get(), "info"))
-        # Initial explanation
-        explain_text(algo.get(), "info")
+    def _bind_workspace_wheel(self, _event: tk.Event) -> None:
+        self.root.bind_all("<MouseWheel>", self._on_workspace_wheel)
 
-        # Operations
-        def encrypt():
-            a, m, k = algo.get(), msg.get(), key.get()
-            try:
-                if a == "Caesar":
-                    r = classical.Caesar_En(m, int(k))
-                elif a == "Mono":
-                    r = classical.Mono_Enc(m, k)
-                elif a == "Vigenere":
-                    r = classical.Vigener_Enc(m, k)
-                elif a == "Playfair":
-                    r = classical.playfairencrypt(m, k)
-                elif a == "Vernam":
-                    if len(m) != len(k):
-                        raise ValueError("Key length must match message length")
-                    r = classical.vernam_encrypt(m, k)
+    def _unbind_workspace_wheel(self, _event: tk.Event) -> None:
+        self.root.unbind_all("<MouseWheel>")
 
-                set_out(r)
-                explain_text(a, "enc")
+    def _on_workspace_wheel(self, event: tk.Event) -> None:
+        self.workspace_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
-            except Exception as e:
-                set_out(str(e))
+    def set_header(self, title: str, subtitle: str, context: str = "OFFLINE READY") -> None:
+        self.header_title.config(text=title)
+        self.header_subtitle.config(text=subtitle)
+        self.header_context.config(text=context)
 
-        def decrypt():
-            a, m, k = algo.get(), msg.get(), key.get()
-            try:
-                if a == "Caesar":
-                    r = classical.Caesar_Dec(m, int(k))
-                elif a == "Mono":
-                    r = classical.Mono_Dec(m, k)
-                elif a == "Vigenere":
-                    r = classical.Vigener_Dec(m, k)
-                elif a == "Playfair":
-                    r = classical.playfairdecrypt(m, k)
-                elif a == "Vernam":
-                    if len(m) != len(k):
-                        raise ValueError("Key length must match message length")
-                    r = classical.vernam_decrypt(m, k)
+    def set_status(self, message: str, tone: str = "muted") -> None:
+        colors = {"muted": TEXT_MUTED, "success": SUCCESS, "accent": ACCENT, "danger": "#f87171"}
+        self.status_label.config(text=message, fg=colors.get(tone, TEXT_MUTED))
 
-                set_out(r)
-                explain_text(a, "dec")
-
-            except Exception as e:
-                set_out(str(e))
-
-        def crack():
-            a, m = algo.get(), msg.get()
-            try:
-                if a == "Caesar":
-                    r = classical.Caesar_Crack(m)
-                elif a == "Mono":
-                    r = classical.Mono_Crack(m)
-                elif a == "Vigenere":
-                    r = classical.Vigener_Crack(m)
-                elif a == "Playfair":
-                    r = classical.playfaircrack(m)
-                elif a == "Vernam":
-                    r = "Unbreakable under true one-time pad conditions"
-
-                set_out(r)
-                explain_text(a, "crack")
-
-            except Exception as e:
-                set_out(str(e))
-
-        # Buttons
-        btn = ttk.Frame(frame)
-        btn.pack(pady=10)
-
-        ttk.Button(btn, text="Encrypt", command=encrypt).grid(row=0, column=0, padx=10)
-        ttk.Button(btn, text="Decrypt", command=decrypt).grid(row=0, column=1, padx=10)
-        ttk.Button(btn, text="Crack", command=crack).grid(row=0, column=2, padx=10)
-
-        ttk.Button(frame, text="Back", command=self.show_home_screen).pack(pady=10)
-
-
-    # ---------------- MODERN ----------------
-    def show_modern_ui(self):
-        self._clear()
-        
-        # Initialize RSA keys if not already done
-        if not hasattr(self, 'public_key') or not hasattr(self, 'private_key'):
-            self.public_key, self.private_key = get_keys()
-
-        frame = ttk.Frame(self.root, padding=30)
-        frame.pack(expand=True, fill="both")
-
-        styled_label(frame, "Modern Cryptography", 20).pack(pady=15)
-
-        card = ttk.Frame(frame, padding=20, style="Card.TFrame")
-        card.pack()
-
-        algo = ttk.Combobox(
-            card,
-            width=77,
-            values=["RSA", "DES", "AES", "MAC"],
-            state="readonly"
-        )
-        algo.current(0)
-        algo.pack(pady=10)
-
-        explain_frame = tk.Frame(card, bg="#2b2b2b", bd=1, relief="flat")
-        explain_frame.pack(pady=10, fill="x")
-
-        explain = tk.Label(
-            explain_frame,
-            wraplength=650,
-            justify="center",
-            bg="#2b2b2b",  
-            fg="#e0e0e0",
-            font=("Segoe UI", 13, "bold"),
-            padx=15,
-            pady=15
-        )
-        explain.pack(fill="x")
-
-        styled_label(frame, "Message").pack()
-        msg = ttk.Entry(frame, width=80, justify="center")
-        msg.pack(pady=5)
-
-        styled_label(frame, "Key").pack()
-        key = ttk.Entry(frame, width=80, justify="center")
-        key.pack(pady=5)
-
-        mode_label = styled_label(frame, "Mode")
-        mode_box = ttk.Combobox(frame, width=77, state="readonly")
-        
-        output = tk.Text(frame, width=71, height=6)
-        
-        btn_frame = ttk.Frame(frame)
-        encrypt_btn = ttk.Button(btn_frame, text="Encrypt")
-        decrypt_btn = ttk.Button(btn_frame, text="Decrypt")
-        
-        rsa_row = ttk.Frame(frame)
-        
-        back_btn = ttk.Button(frame, text="Back", command=self.show_home_screen)
-
-        def set_out(t):
-            output.delete("1.0", tk.END)
-            output.insert(tk.END, str(t))
-
-        def encrypt():
-            try:
-                a = algo.get()
-                if a == "RSA":
-                    r = " ".join(map(str,
-                        encryptrsa(msg.get(), self.public_key)))
-                elif a == "AES":
-                    r = modern.aes_encrypt(msg.get(), key.get(), mode_box.get())
-                elif a == "DES":
-                    r = modern.des_encrypt(msg.get(), key.get(), mode_box.get())
-                elif a == "MAC":
-                    r = machash.generate_mac(msg.get(), key.get())
-                set_out(r)
-            except Exception as e:
-                set_out(f"Error: {e}")
-
-        def decrypt():
-            try:
-                a = algo.get()
-                if a == "RSA":
-                    r = decryptrsa(msg.get(), self.private_key)
-                elif a == "AES":
-                    r = modern.aes_decrypt(msg.get(), key.get(), mode_box.get())
-                elif a == "DES":
-                    r = modern.des_decrypt(msg.get(), key.get(), mode_box.get())
-                elif a == "MAC":
-                    r = machash.verify_mac(msg.get(), key.get())
-                set_out(r)
-            except Exception as e:
-                set_out(f"Error: {e}")
-
-        # Assign commands
-        encrypt_btn.config(command=encrypt)
-        decrypt_btn.config(command=decrypt)
-
-        # ===== KEY CONTROL METHODS =====
-        def regen_keys():
-            self.public_key, self.private_key = generate_keys()
-            save(self.public_key, self.private_key)
-            messagebox.showinfo("Keys", "New RSA keys generated and saved")
-
-        def load_keys():
-            pub, priv = import_keys()
-            if pub and priv:
-                self.public_key = pub
-                self.private_key = priv
-                messagebox.showinfo("Keys", "Keys loaded successfully")
+    def set_active_nav(self, active_key: str) -> None:
+        for key, button in self.nav_buttons.items():
+            if key == active_key:
+                button.config(bg="#11161e", fg=TEXT_PRIMARY)
             else:
-                messagebox.showerror("Error", "No keys selected or invalid file")
+                button.config(bg=SIDEBAR_BG, fg=TEXT_MUTED)
 
-        def update_mode_visibility():
-            mode_label.pack_forget()
-            mode_box.pack_forget()
-            
-            # Show only for AES/DES
-            if algo.get() in ["AES", "DES"]:
-                if algo.get() == "AES":
-                    mode_box.config(values=["ECB", "CBC", "CFB", "OFB", "CTR"])
-                    mode_box.current(1)
-                elif algo.get() == "DES":
-                    mode_box.config(values=["ECB", "CBC", "CFB", "OFB", "CTR"])
-                    mode_box.current(1)
-                mode_label.pack(pady=(10, 0))
-                mode_box.pack(pady=5)
+    def show_toast(self, message: str, tone: str = "accent") -> None:
+        colors = {"accent": ("#0f2235", ACCENT), "success": ("#0d2e2b", SUCCESS), "danger": ("#34131a", "#fca5a5")}
+        bg, fg = colors.get(tone, colors["accent"])
+        if self.toast_label is not None:
+            self.toast_label.destroy()
+        self.toast_label = tk.Label(
+            self.workspace,
+            text=message,
+            font=("Segoe UI Semibold", 10),
+            bg=bg,
+            fg=fg,
+            padx=14,
+            pady=8,
+        )
+        self.toast_label.place(relx=0.985, rely=0.015, anchor="ne")
+        self.root.after(2600, self._hide_toast)
 
-        def update_rsa_controls():
-            for w in rsa_row.winfo_children():
-                w.destroy()
+    def _hide_toast(self) -> None:
+        if self.toast_label is not None:
+            self.toast_label.destroy()
+            self.toast_label = None
 
-            if algo.get() == "RSA":
-                ttk.Button(rsa_row, text="Generate Keys",
-                        command=regen_keys).grid(row=0, column=0, padx=5)
-                ttk.Button(rsa_row, text="Save Keys",
-                        command=lambda: export_keys(
-                            self.public_key, self.private_key)
-                        ).grid(row=0, column=1, padx=5)
-                ttk.Button(rsa_row, text="Load Keys",
-                        command=load_keys).grid(row=0, column=2, padx=5)
-                rsa_row.pack(pady=5)
-            else:
-                rsa_row.pack_forget()
+    def update_account(self) -> None:
+        if self.current_user:
+            self.account_title.config(text=self.current_user)
+            self.account_meta.config(text="Authenticated operator session active.")
+        else:
+            self.account_title.config(text="Guest Session")
+            self.account_meta.config(text="Sign in to unlock operator workspaces.")
 
-        def update_explain():
-            data = {
-                "RSA": "RSA: asymmetric encryption using public/private key pairs.\nKeys are loaded automatically. Use Save/Load for portability.",
-                "AES": "AES: symmetric block cipher (128-bit). Mode affects security properties.\nCBC/CTR/GCM recommended.",
-                "DES": "DES: legacy cipher (56-bit). Educational use only.\nConsider using AES for real applications.",
-                "MAC": "MAC: Message Authentication Code. Ensures integrity + authenticity."
-            }
-            explain.config(text=data.get(algo.get(), ""))
+    def require_auth(self) -> bool:
+        if self.current_user:
+            return True
+        self.show_signin()
+        self.set_status("Authentication required for operator workspaces", "danger")
+        self.show_toast("Sign in to access cryptography workspaces", "danger")
+        return False
 
-        def refresh_layout():
-            # Forget all dynamic widgets
-            mode_label.pack_forget()
-            mode_box.pack_forget()
-            output.pack_forget()
-            btn_frame.pack_forget()
-            rsa_row.pack_forget()
-            back_btn.pack_forget()
-            
+    def route(self, key: str) -> None:
+        routes = {
+            "dashboard": self.show_dashboard,
+            "classical": self.show_classical_ui,
+            "modern": self.show_modern_ui,
+            "rsa": lambda: self.show_modern_ui(initial_algorithm="RSA", focus="rsa"),
+            "file": lambda: self.show_modern_ui(initial_algorithm="RSA", focus="file"),
+            "hash": lambda: self.show_modern_ui(initial_algorithm="MAC", focus="hash"),
+            "settings": self.show_settings,
+        }
+        routes[key]()
 
-            if algo.get() in ["AES", "DES"]:
-                mode_label.pack(pady=(10, 0))
-                mode_box.pack(pady=5)
-            
-            output.pack(pady=10)
-            
-            btn_frame.pack(pady=10)
-            
-            if algo.get() == "RSA":
-                rsa_row.pack(pady=5)
-            
-            back_btn.pack(pady=10)
+    def show_dashboard(self) -> None:
+        self.set_active_nav("dashboard")
+        show_dashboard(self)
 
-        encrypt_btn.grid(row=0, column=0, padx=10)
-        decrypt_btn.grid(row=0, column=1, padx=10)
+    def show_signin(self) -> None:
+        self.set_active_nav("dashboard")
+        show_signin(self)
 
-        def on_change(e):
-            update_explain()
-            update_mode_visibility()
-            update_rsa_controls()
-            refresh_layout()
+    def show_register(self) -> None:
+        self.set_active_nav("dashboard")
+        show_register(self)
 
-        algo.bind("<<ComboboxSelected>>", on_change)
+    def show_settings(self) -> None:
+        self.set_active_nav("settings")
+        show_settings(self)
 
-        update_explain()
-        update_mode_visibility()
-        update_rsa_controls()
-        refresh_layout()
+    def show_classical_ui(self) -> None:
+        if not self.require_auth():
+            return
+        self.set_active_nav("classical")
+        show_classical_ui(self)
 
-GUI()
+    def show_modern_ui(self, initial_algorithm: str = "RSA", focus: str = "modern") -> None:
+        if not self.require_auth():
+            return
+        nav_key = focus if focus in self.nav_buttons else "modern"
+        if nav_key == "modern":
+            self.set_active_nav("modern")
+        else:
+            self.set_active_nav(nav_key)
+        show_modern_ui(self, initial_algorithm=initial_algorithm, focus=focus)
+
+
+if __name__ == "__main__":
+    GUI()
